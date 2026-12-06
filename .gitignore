@@ -1,0 +1,4 @@
+# Tài liệu nội bộ (báo cáo, kế hoạch, bàn giao) — không đưa lên GitHub Pages
+/*.md
+.claude/
+node_modules/
