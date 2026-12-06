@@ -419,6 +419,68 @@ ${CFG.groups.flatMap(g => g.items).map(([, l]) => `                <option>${esc
 </section>`;
 }
 
+/* Hộp "Thông tin khóa học" đặt đầu bài: page.facts = [[nhãn, giá trị], ...] */
+function factsHtml(page) {
+  if (!page.facts || !page.facts.length) return '';
+  return `<dl class="facts">
+${page.facts.map(([k, v]) => `  <div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('\n')}
+</dl>`;
+}
+
+/* Sơ đồ lộ trình: xâu chuỗi các khóa cùng nhóm, đánh dấu khóa đang xem,
+   kèm lời gợi ý bước tiếp theo. Cấu hình ở CFG.chains. */
+function chainHtml(page) {
+  const ch = page.chain && CFG.chains[page.chain];
+  if (!ch) return '';
+  const idx = ch.steps.findIndex(s => s.slug === page.slug);
+  const steps = ch.steps.map((s, i) => {
+    const cur = s.slug === page.slug;
+    const tag = cur ? 'div' : 'a';
+    const href = cur ? '' : ` href="/${s.slug}/"`;
+    return `  <li class="path-step${cur ? ' is-current' : ''}">
+    <${tag} class="path-link"${href}${cur ? ' aria-current="page"' : ''}>
+      <span class="path-num">${i + 1}</span>
+      <span class="path-text"><b>${esc(s.label)}</b><em>${esc(s.note)}</em></span>
+    </${tag}>
+  </li>`;
+  }).join('\n');
+  let next = '';
+  const me = ch.steps[idx];
+  const n = me && me.next && ch.steps.find(s => s.slug === me.next);
+  if (n) {
+    next = `<p class="path-next">Học xong khóa này, bước tiếp theo là <a href="/${n.slug}/">${esc(n.label.replace(/^[^·]+·\s*/, ''))}</a>.</p>`;
+  } else if (idx === -1) {
+    next = `<p class="path-next">Chưa biết bắt đầu từ chặng nào? Buổi kiểm tra đầu vào miễn phí sẽ xếp bạn vào đúng chặng.</p>`;
+  } else if (ch.after) {
+    next = `<p class="path-next">${ch.after}</p>`;
+  }
+  return `<h2>${esc(ch.title)}</h2>
+<ol class="path">
+${steps}
+</ol>
+${next}`;
+}
+
+function figureHtml(page) {
+  if (!page.figure) return '';
+  return `<figure class="figure-soft"><img src="${escAttr(page.figure.src)}" alt="${escAttr(page.figure.alt)}" loading="lazy" width="900" height="600"></figure>`;
+}
+
+function faqFromList(list) {
+  const html = list.map(([q, a], n) => `      <details class="faq-item"${n === 0 ? ' open' : ''}>
+        <summary>${esc(q)}</summary>
+        ${a}
+      </details>`).join('\n');
+  const schema = {
+    '@context': 'https://schema.org', '@type': 'FAQPage',
+    mainEntity: list.map(([q, a]) => ({
+      '@type': 'Question', name: q,
+      acceptedAnswer: { '@type': 'Answer', text: cleanText(a) }
+    }))
+  };
+  return { html: `    <div class="faq-list">\n${html}\n    </div>`, schema, count: list.length };
+}
+
 /* ---------------------------------------------------------------- sinh trang */
 function schemaFor(page, extraSchema) {
   const url = `https://fast.edu.vn/${page.slug}/`;
@@ -463,6 +525,12 @@ function build(page) {
 
   if (page.kind === 'contact') {
     bodyHtml = null;                       // dùng layout riêng
+  } else if (page.faqs) {
+    const f = faqFromList(page.faqs);
+    bodyHtml = (page.body ? page.body.trim() + '\n' : '') + f.html;
+    extraSchema = f.schema; faqCount = f.count;
+  } else if (page.body) {
+    bodyHtml = page.body.trim();
   } else if (page.src) {
     const ex = extract(page.src);
     imgs = ex.imgs;
@@ -477,14 +545,14 @@ function build(page) {
     bodyHtml = page.body.trim();
   }
 
-  // ảnh minh hoạ trong bài (bỏ ảnh đã dùng làm hero)
-  if (bodyHtml && page.kind !== 'faq' && imgs.length) {
-    const figs = imgs
-      .filter(i => i.src !== page.image)
-      .slice(0, 3)
-      .map(i => `<figure><img src="${escAttr(i.src)}" alt="${escAttr(page.h1 + ' tại Fast English Vũng Tàu')}" loading="lazy"${i.w ? ` width="${i.w}"` : ''}${i.h ? ` height="${i.h}"` : ''}></figure>`)
-      .join('\n');
-    if (figs) bodyHtml += '\n' + figs;
+  // Ảnh cũ của WordPress (banner stock có chữ in sẵn) KHÔNG còn tự chèn vào bài.
+  // Ảnh minh hoạ đặt tại chỗ đánh dấu <!--hinh--> trong body, lấy từ page.figure.
+  if (bodyHtml) {
+    bodyHtml = factsHtml(page) + '\n' + bodyHtml.replace('<!--hinh-->', figureHtml(page));
+    if (!/<!--hinh-->/.test(page.body || '') && page.figure) bodyHtml += '\n' + figureHtml(page);
+    const chain = chainHtml(page);
+    if (chain) bodyHtml = bodyHtml.replace('<!--lotrinh-->', chain);
+    if (chain && !/<!--lotrinh-->/.test(page.body || '')) bodyHtml += '\n' + chain;
   }
 
   const heroStyle = page.image ? ` style="--page-image:url('${page.image}')"` : '';
