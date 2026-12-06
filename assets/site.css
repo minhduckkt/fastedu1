@@ -544,3 +544,13 @@ a.path-link:hover{border-color:var(--blue);background:var(--blue-tint)}
 .article-body ol{margin:0 0 18px;padding-left:22px;color:var(--ink-soft)}
 .article-body ol li{margin-bottom:8px}
 @media (max-width:640px){.facts{grid-template-columns:1fr}.article-body table{font-size:.88rem}.article-body th,.article-body td{padding:9px 10px}}
+/* ---------- blog ---------- */
+.post-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0 34px}
+.article-body .post-grid a.related-card{text-decoration:none;color:inherit}
+.article-body .post-grid h3{margin-top:0}
+.post-toc{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 8px}
+.post-toc a{padding:7px 14px;border:1px solid var(--line);border-radius:999px;font-size:.92rem;text-decoration:none}
+.post-toc a:hover{border-color:var(--blue)}
+.article-body h2[id]{scroll-margin-top:90px}
+.post-more li{margin-bottom:6px}
+@media (max-width:640px){.post-grid{grid-template-columns:1fr}}

@@ -164,6 +164,7 @@ ${g.items.map(([href, label]) => `          <a href="${href}"${href === current 
       <label class="nav-close" for="nav-open" aria-label="Đóng menu">&times;</label>
       <a href="/">Trang chủ</a>
 ${dd}
+      <a href="/blog/"${String(current).startsWith('/blog/') ? ' aria-current="page"' : ''}>Blog</a>
       <a href="/thong-tin/"${current === '/thong-tin/' ? ' aria-current="page"' : ''}>Về Fast English</a>
       <a href="/cau-hoi-thuong-gap/"${current === '/cau-hoi-thuong-gap/' ? ' aria-current="page"' : ''}>Hỏi đáp</a>
       <a class="nav-cta" href="/lien-he/">Đăng ký học thử</a>
@@ -252,7 +253,7 @@ ${col(CFG.groups[2])}
 
     <div class="footer-bottom">
       <span>© 2026 Fast English Center — Fast Group Company Limited.</span>
-      <span><a href="/thong-tin/">Về chúng tôi</a> · <a href="/cau-hoi-thuong-gap/">Hỏi đáp</a> · <a href="/lien-he/">Liên hệ</a></span>
+      <span><a href="/blog/">Blog</a> · <a href="/thong-tin/">Về chúng tôi</a> ·<a href="/cau-hoi-thuong-gap/">Hỏi đáp</a> · <a href="/lien-he/">Liên hệ</a></span>
     </div>
   </div>
 </footer>`;
@@ -269,7 +270,7 @@ const FAB = `<div class="fab">
 </div>`;
 
 function asideHtml(page) {
-  const group = CFG.groups.find(g => g.label === page.group);
+  const group = page.asideLinks ? { items: page.asideLinks } : CFG.groups.find(g => g.label === page.group);
   const links = group ? `
       <div class="aside-links">
 ${group.items.map(([h, l]) => `        <a href="${h}"${h === '/' + page.slug + '/' ? ' aria-current="page"' : ''}>${esc(l)}</a>`).join('\n')}
@@ -484,13 +485,13 @@ function faqFromList(list) {
 /* ---------------------------------------------------------------- sinh trang */
 function schemaFor(page, extraSchema) {
   const url = `https://fast.edu.vn/${page.slug}/`;
+  const crumbs = [{ name: 'Trang chủ', item: 'https://fast.edu.vn/' },
+    ...(page.crumbs || []).map(([h, n]) => ({ name: n, item: 'https://fast.edu.vn' + h })),
+    { name: page.h1, item: url }];
   const graph = [
     {
       '@type': 'BreadcrumbList',
-      itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'Trang chủ', item: 'https://fast.edu.vn/' },
-        { '@type': 'ListItem', position: 2, name: page.h1, item: url }
-      ]
+      itemListElement: crumbs.map((c, i) => ({ '@type': 'ListItem', position: i + 1, name: c.name, item: c.item }))
     },
     {
       '@type': 'EducationalOrganization',
@@ -504,7 +505,16 @@ function schemaFor(page, extraSchema) {
       sameAs: [S.facebook, S.youtube]
     }
   ];
-  if (page.group) {
+  if (page.post) {
+    graph.unshift({
+      '@type': 'BlogPosting', headline: page.h1, description: page.desc, url,
+      mainEntityOfPage: url, inLanguage: 'vi-VN',
+      datePublished: page.post.date, dateModified: page.post.date,
+      image: page.image ? 'https://fast.edu.vn' + page.image : undefined,
+      author: { '@id': 'https://fast.edu.vn/#organization' },
+      publisher: { '@id': 'https://fast.edu.vn/#organization' }
+    });
+  } else if (page.group) {
     graph.unshift({
       '@type': 'Course', name: page.h1, description: page.desc, url,
       provider: { '@id': 'https://fast.edu.vn/#organization' },
@@ -601,7 +611,7 @@ ${header(url)}
 <section class="page-hero ${page.tone}"${heroStyle}>
   <div class="container page-hero-inner">
     <nav class="breadcrumb" aria-label="Breadcrumb">
-      <a href="/">Trang chủ</a><span>›</span><span>${esc(page.h1)}</span>
+      <a href="/">Trang chủ</a><span>›</span>${(page.crumbs || []).map(([h, n]) => `<a href="${h}">${esc(n)}</a><span>›</span>`).join('')}<span>${esc(page.h1)}</span>
     </nav>
     <span class="eyebrow">${esc(page.eyebrow)}</span>
     <h1>${esc(page.h1)}</h1>
@@ -646,8 +656,82 @@ ${FAB}
   };
 }
 
+/* ------------------------------------------------------------------- blog
+   Bài viết ở _build/blog/*.js. Mỗi file xuất { topic: {id,label,intro}, posts: [...] }.
+   Bài: { slug, title, desc, h1, lead, image, courses: [slug khóa học], body } */
+const BLOG_DIR = path.join(__dirname, 'blog');
+const BLOG_DATE = '2026-12-06';
+const blogTopics = fs.existsSync(BLOG_DIR)
+  ? fs.readdirSync(BLOG_DIR).filter(f => f.endsWith('.js')).sort().map(f => require(path.join(BLOG_DIR, f)))
+  : [];
+const allPosts = blogTopics.flatMap(t => t.posts.map(p => ({ ...p, topic: t.topic })));
+
+function postCard(p) {
+  return `      <a class="related-card" href="/blog/${p.slug}/">
+        <div class="course-meta">${esc(p.topic.label)}</div>
+        <h3>${esc(p.h1)}</h3>
+        <p>${esc(p.lead.length > 125 ? p.lead.slice(0, 122).replace(/\s\S*$/, '') + '…' : p.lead)}</p>
+      </a>`;
+}
+
+function postPage(p) {
+  const same = allPosts.filter(x => x.topic.id === p.topic.id && x.slug !== p.slug);
+  const more = same.length ? `
+<h2>Đọc tiếp cùng chủ đề</h2>
+<ul class="post-more">
+${same.map(x => `<li><a href="/blog/${x.slug}/">${esc(x.h1)}</a></li>`).join('\n')}
+</ul>` : '';
+  return {
+    slug: 'blog/' + p.slug, tone: p.tone || 't-canban',
+    title: p.title, desc: p.desc, h1: p.h1, lead: p.lead,
+    eyebrow: 'Blog · ' + p.topic.label,
+    image: p.image, crumbs: [['/blog/', 'Blog']],
+    figure: p.figure || (() => {
+      const b = (p.image || '').replace('/hero-', '/body-');
+      return b && fs.existsSync(path.join(REPO, b)) ? { src: b, alt: 'Minh hoạ: ' + p.h1.split(':')[0] } : null;
+    })(),
+    post: { date: p.date || BLOG_DATE },
+    related: p.courses,
+    asideLinks: same.slice(0, 6).map(x => [`/blog/${x.slug}/`, x.h1]),
+    body: p.body.trim() + '\n' + more
+  };
+}
+
+function blogIndexPage() {
+  const sections = blogTopics.map(t => `
+<h2 id="${t.topic.id}">${esc(t.topic.label)}</h2>
+<p>${t.topic.intro}</p>
+<div class="post-grid">
+${t.posts.map(p => postCard({ ...p, topic: t.topic })).join('\n')}
+</div>`).join('\n');
+  return {
+    slug: 'blog', tone: 't-canban',
+    title: 'Blog Học Tiếng Anh: TOEIC, Cambridge, Mất Gốc, Học Online | Fast English',
+    desc: 'Bài viết từ giáo viên Fast English Vũng Tàu: lộ trình TOEIC 4 kỹ năng, ôn thi Cambridge cho con, lấy lại gốc tiếng Anh và học online 1 kèm 1 trên toàn quốc.',
+    h1: 'Blog học tiếng Anh',
+    eyebrow: 'Fast English · Góc chia sẻ',
+    lead: 'Kinh nghiệm học và ôn thi từ lớp học thật: TOEIC 4 kỹ năng, Cambridge cho học sinh, lấy lại gốc tiếng Anh và học online cùng giáo viên.',
+    image: '/assets/img/hero-toeic.webp',
+    asideLinks: blogTopics.map(t => [`/blog/#${t.topic.id}`, t.topic.label]),
+    body: `<p>Mỗi bài trả lời một câu hỏi mà học viên và phụ huynh hay hỏi giáo viên Fast English. Đọc theo chủ đề bên dưới, hoặc gọi ${CFG.site.phoneMai} nếu bạn muốn được tư vấn trực tiếp.</p>
+<nav class="post-toc">${blogTopics.map(t => `<a href="#${t.topic.id}">${esc(t.topic.label)} (${t.posts.length})</a>`).join('')}</nav>
+${sections}`
+  };
+}
+
 /* ------------------------------------------------------------------- chạy */
-const rows = CFG.pages.map(build);
+const blogPages = allPosts.length ? [blogIndexPage(), ...allPosts.map(postPage)] : [];
+const known = new Set(CFG.pages.map(p => p.slug));
+for (const p of allPosts) for (const c of p.courses || []) if (!known.has(c)) console.warn('!! khóa không tồn tại:', p.slug, c);
+const rows = [...CFG.pages, ...blogPages].map(build);
+
+/* sitemap.xml sinh lại mỗi lần build */
+const sm = [['/', '1.0'], ...CFG.pages.map(p => [`/${p.slug}/`, '0.8']), ...blogPages.map(p => [`/${p.slug}/`, p.slug === 'blog' ? '0.7' : '0.6'])];
+fs.writeFileSync(path.join(REPO, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${sm.map(([u, pr]) => `  <url><loc>https://fast.edu.vn${u}</loc><lastmod>${BLOG_DATE}</lastmod><priority>${pr}</priority></url>`).join('\n')}
+</urlset>
+`, 'utf8');
 console.log('slug'.padEnd(40), 'KB'.padStart(6), 'từ'.padStart(6), 'h2'.padStart(4), 'h3'.padStart(4), 'ảnh'.padStart(4), '  nguồn');
 console.log('-'.repeat(86));
 for (const r of rows) {
@@ -656,4 +740,4 @@ for (const r of rows) {
               '  ' + r.source + (r.faq ? `  (${r.faq} câu FAQ)` : ''));
 }
 console.log('-'.repeat(86));
-console.log(`Đã sinh ${rows.length} trang vào gốc site`);
+console.log(`Đã sinh ${rows.length} trang vào gốc site (${allPosts.length} bài blog) + sitemap.xml ${sm.length} URL`);
